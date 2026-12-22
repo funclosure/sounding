@@ -4,7 +4,8 @@ import { FIXTURES } from '../replay/fixtures/index'
 import { summarizeCounters } from '../replay/counters'
 import { createChart, fmt } from './chart'
 import type { Ms } from '../core/types'
-import { EventLog, type SoundingEvent } from '../core/events'
+import type { SoundingEvent } from '../core/events'
+import { readLog } from '../core/saved-log'
 
 const fixtureSelect = document.getElementById('fixture-select') as HTMLSelectElement
 const logFileInput = document.getElementById('log-file') as HTMLInputElement
@@ -63,16 +64,16 @@ fixtureSelect.addEventListener('change', reset)
 
 /** Load a sounding log (jsonl text) into the loaded-log playback mode. Returns false on parse failure. */
 function loadLogText(text: string, label: string): boolean {
-  let log: EventLog
+  let log: readonly SoundingEvent[]
   try {
-    log = EventLog.fromJsonl(text)
+    log = readLog(text)
   } catch (err) {
     console.error(err)
     inspector.innerHTML = `<p>Failed to load ${label}: ${err instanceof Error ? err.message : String(err)}</p>`
     return false
   }
   reset()
-  loadedEvents = log.all()
+  loadedEvents = log
   loadedReadings = loadedEvents.filter((e): e is Extract<SoundingEvent, { type: 'reading.changed' }> => e.type === 'reading.changed')
   loadedIdx = 0
   const c = summarizeCounters(loadedEvents)

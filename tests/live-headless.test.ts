@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, unlinkSync } from 'node:fs'
-import { EventLog } from '../src/core/events'
+import { readLog } from '../src/core/saved-log'
 
 describe('live server, headless fixture run', () => {
   it('runs the circling fixture through the live path with a fake transcriber and writes a valid log', () => {
@@ -15,8 +15,9 @@ describe('live server, headless fixture run', () => {
     expect(m, r.stdout).not.toBeNull()
     const path = m![1]
     expect(existsSync(path)).toBe(true)
-    const log = EventLog.fromJsonl(readFileSync(path, 'utf8'))
-    const events = log.all()
+    const text = readFileSync(path, 'utf8')
+    expect(text).not.toContain('reading.changed') // only the causes are saved; reading it back brings the readings
+    const events = readLog(text)
     const types = events.map((e) => e.type)
     expect(types[0]).toBe('sounding.dropped')
     expect(types.at(-1)).toBe('sounding.surfaced')

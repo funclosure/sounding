@@ -2,7 +2,8 @@
 //   bun run compare -- soundings/memo.claude.jsonl soundings/memo.gemini.jsonl
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { EventLog, type SoundingEvent } from '../core/events'
+import type { SoundingEvent } from '../core/events'
+import { readLog } from '../core/saved-log'
 import { summarizeCounters } from '../replay/counters'
 
 export interface NamedLog {
@@ -69,6 +70,6 @@ if (isDirectRun) {
     console.error('usage: bun run compare -- <log-a.jsonl> <log-b.jsonl>')
     process.exit(1)
   }
-  const load = (p: string): NamedLog => ({ name: basename(p, '.jsonl'), events: EventLog.fromJsonl(readFileSync(p, 'utf8')).all() })
+  const load = (p: string): NamedLog => ({ name: basename(p, '.jsonl'), events: readLog(readFileSync(p, 'utf8')) })
   console.log(formatComparison(load(pathA), load(pathB)))
 }
