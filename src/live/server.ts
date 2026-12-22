@@ -191,6 +191,8 @@ export function handleLiveConnection(ws: WsSocket, args: Args, deps: LiveDeps = 
     else void conn.text(data.toString('utf8'))
   })
   ws.on('close', () => conn.closed())
+  // A malformed frame, say. Without a listener it would end the process; `close` follows and ends the sounding properly.
+  ws.on('error', (e) => console.error(`[live] socket: ${errMsg(e)}`))
 }
 
 function serve(args: Args): void {

@@ -126,6 +126,7 @@ export function startServer(args: ServeArgs, cwd = process.cwd()): ReturnType<ty
   server.on('upgrade', (req, socket, head) => {
     const path = (req.url ?? '').split('?')[0]
     if (path !== LIVE_SOCKET_PATH || !isAllowedOrigin(req.headers.origin, args.allowOrigins)) {
+      socket.on('error', () => { /* it hung up before hearing the answer */ })
       socket.write('HTTP/1.1 403 Forbidden\r\nconnection: close\r\n\r\n')
       return void socket.destroy()
     }
