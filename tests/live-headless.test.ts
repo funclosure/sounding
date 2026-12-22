@@ -1,11 +1,16 @@
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { readLog } from '../src/core/saved-log'
 
 describe('live server, headless fixture run', () => {
   it('runs the circling fixture through the live path with a fake transcriber and writes a valid log', () => {
-    const r = spawnSync('node_modules/.bin/tsx', ['src/live/server.ts', '--fixture', 'circling', '--fake-transcriber', '--speed', '30', '-i', 'recurrence', '--headless'], { encoding: 'utf8', timeout: 120_000 })
+    // In a folder of its own: soundings are named by the second, and another test's server may save and clean up one of the same name.
+    const root = process.cwd()
+    const dir = mkdtempSync(join(tmpdir(), 'sounding-headless-'))
+    const r = spawnSync(join(root, 'node_modules/.bin/tsx'), [join(root, 'src/live/server.ts'), '--fixture', 'circling', '--fake-transcriber', '--speed', '30', '-i', 'recurrence', '--headless'], { cwd: dir, encoding: 'utf8', timeout: 120_000 })
     expect(r.status, r.stderr).toBe(0)
     // Tolerate known-benign library noise (e.g. transformers/onnx dtype
     // warnings on stderr) but still fail on anything from our own [live] logging.
@@ -13,7 +18,7 @@ describe('live server, headless fixture run', () => {
     expect(stderrLines.join('\n')).toBe('')
     const m = r.stdout.match(/wrote (soundings\/live-[^\s]+\.recurrence\.jsonl)/)
     expect(m, r.stdout).not.toBeNull()
-    const path = m![1]
+    const path = join(dir, m![1])
     expect(existsSync(path)).toBe(true)
     const text = readFileSync(path, 'utf8')
     expect(text).not.toContain('reading.changed') // only the causes are saved; reading it back brings the readings
@@ -37,6 +42,5 @@ describe('live server, headless fixture run', () => {
         .find((n) => n.type === 'candidates.emitted' && n.segmentId === e.segmentId && n.t >= e.t)
       expect(paired, `segment.committed ${e.segmentId} has no later candidates.emitted`).toBeDefined()
     })
-    unlinkSync(path)
   }, 130_000)
 })
