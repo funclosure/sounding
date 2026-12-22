@@ -24,6 +24,12 @@ function charKey(label: string): string {
   return normalizeLabel(label).replace(/\s+/g, '').replace(/台/g, '臺')
 }
 
+/** The very same label, but for case, punctuation and spaces: safe to take as one topic without asking anyone. */
+export function sameLabel(a: string, b: string): boolean {
+  const key = charKey(a)
+  return key.length > 0 && key === charKey(b)
+}
+
 /**
  * Whether two labels name one topic, read by their characters: for labels the English embedding model cannot read
  * (Chinese, Japanese and the like), which it takes for unknown characters and so for one another. The same

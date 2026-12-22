@@ -12,7 +12,7 @@
 //   hearing, and one utterance at a time for the kept text. An invite cannot be
 //   used as a general Claude or ElevenLabs key.
 // - It keeps no words and no sound: only how much was heard and what it cost.
-import { SYSTEM_PROMPT, CANDIDATES_SCHEMA } from '../providers/extraction-prompt'
+import { SYSTEM_PROMPT, CANDIDATES_SCHEMA, CANDIDATES_SCHEMA_V1 } from '../providers/extraction-prompt'
 import { WRAP_SYSTEM, WRAP_SCHEMA } from '../live/wrap-core'
 import { llmCost } from '../providers/pricing'
 import type { D1 } from './db'
@@ -110,8 +110,8 @@ function canonical(v: unknown): string {
   return JSON.stringify(v)
 }
 const SHAPES = [
-  { system: SYSTEM_PROMPT, schema: canonical(CANDIDATES_SCHEMA) },
-  { system: WRAP_SYSTEM, schema: canonical(WRAP_SCHEMA) },
+  { system: SYSTEM_PROMPT, schemas: [canonical(CANDIDATES_SCHEMA), canonical(CANDIDATES_SCHEMA_V1)] },
+  { system: WRAP_SYSTEM, schemas: [canonical(WRAP_SCHEMA)] },
 ]
 const THINKING = [canonical({ type: 'between_tools' }), canonical({ type: 'disabled' })]
 
@@ -137,7 +137,7 @@ export function friendRequest(b: unknown): { body: Record<string, unknown>; mode
   const oc = o.output_config as Record<string, unknown> | undefined
   const format = oc?.format as Record<string, unknown> | undefined
   if (!oc || Object.keys(oc).some((k) => !['effort', 'format'].includes(k)) || (oc.effort !== undefined && oc.effort !== 'low')) return 'that output setting is not offered'
-  if (!format || format.type !== 'json_schema' || Object.keys(format).length !== 2 || canonical(format.schema) !== shape.schema) return 'the answer shape is not Sounding\'s'
+  if (!format || format.type !== 'json_schema' || Object.keys(format).length !== 2 || !shape.schemas.includes(canonical(format.schema))) return 'the answer shape is not Sounding\'s'
   const msgs = o.messages
   if (!Array.isArray(msgs) || msgs.length !== 1) return 'one user message is expected'
   const m = msgs[0] as Record<string, unknown>

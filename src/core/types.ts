@@ -8,6 +8,8 @@ export interface ConceptCandidate {
   confidence: number // 0-1, how sure the interpreter is this is real (floor gate)
   source: string // interpreter id
   segmentId: string
+  /** Which of the marks it was shown this is, by that mark's label; '' for none of them. Absent when the interpreter did not say. */
+  mark?: string
 }
 
 /** A concept the reading tracks (surfaced or not). */

@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { handleRelay, friendRequest, stateOf, type RelayEnv } from '../src/relay/relay'
 import { localD1 } from './support/local-d1'
-import { SYSTEM_PROMPT, CANDIDATES_SCHEMA, buildUserPrompt } from '../src/providers/extraction-prompt'
+import { SYSTEM_PROMPT, CANDIDATES_SCHEMA, CANDIDATES_SCHEMA_V1, buildUserPrompt } from '../src/providers/extraction-prompt'
 import { WRAP_SYSTEM, WRAP_SCHEMA } from '../src/live/wrap-core'
 
 const SITE = 'https://sounding.example'
@@ -214,5 +214,14 @@ describe('removing invites', () => {
     expect(list.invites.map((v) => v.name)).toEqual(['Open'])
     expect(list.month.spentUsd).toBeGreaterThan(0)
     expect((await r.call(`/api/admin/invites/${open.invite.id}`, { method: 'DELETE' })).status).toBe(401)
+  })
+})
+
+describe('a page opened before candidates named their mark', () => {
+  it('still gets its marks, but no other answer shape does', () => {
+    const shaped = (schema: unknown) => friendRequest(marksBody({ output_config: { effort: 'low', format: { type: 'json_schema', schema } } }))
+    expect(shaped(CANDIDATES_SCHEMA)).toMatchObject({ model: 'claude-sonnet-5-5' })
+    expect(shaped(CANDIDATES_SCHEMA_V1)).toMatchObject({ model: 'claude-sonnet-5-5' })
+    expect(shaped(WRAP_SCHEMA)).toBe("the answer shape is not Sounding's")
   })
 })

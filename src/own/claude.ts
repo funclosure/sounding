@@ -16,7 +16,6 @@ export const isOwnModel = (v: unknown): v is OwnModel => typeof v === 'string' &
 export const WRAP_MODEL: OwnModel = 'claude-sonnet-5-5'
 
 const WINDOW_SEGMENTS = 8
-const KNOWN_LABELS = 24
 
 /** No thinking before answering: these are short, frequent calls. Sonnet 5.5 refuses `disabled` and takes `between_tools` for the same thing. */
 const noThinking = (model: string) => ({ type: model === 'claude-sonnet-5-5' ? 'between_tools' : 'disabled' }) as unknown as Anthropic.ThinkingConfigParam
@@ -91,16 +90,12 @@ export function claudeFailure(e: unknown): { refused: boolean; message: string }
 }
 
 /**
- * The same transcript extraction as the server's Claude interpreters. Concept
- * identity in the page is by label alone (no embedding model is downloaded),
- * so the model is shown the labels it has already given and asked to reuse
- * them when the talk returns to the same thing.
+ * The same transcript extraction as the server's Claude interpreters.
  */
 export class OwnClaudeInterpreter implements Interpreter {
   readonly id: string
   readonly input = 'transcript' as const
   private readonly window: string[] = []
-  private readonly known: string[] = []
   private refusedTold = false
 
   constructor(private readonly create: CreateMessage, private readonly model: OwnModel, private readonly onTrouble: (message: string) => void = () => {}) {
@@ -112,18 +107,9 @@ export class OwnClaudeInterpreter implements Interpreter {
     this.window.push(input.text)
     if (this.window.length > WINDOW_SEGMENTS) this.window.shift()
     const started = performance.now()
-    const reuse = this.known.length
-      ? `\n\nLabels you have already reported in this sounding. When the talk means one of these again, report it under exactly the same label rather than a new wording:\n${this.known.map((l) => `- "${l}"`).join('\n')}`
-      : ''
     try {
-      const response = await this.create(structured(this.model, SYSTEM_PROMPT, buildUserPrompt(this.window, input.hints) + reuse, CANDIDATES_SCHEMA, 1024))
+      const response = await this.create(structured(this.model, SYSTEM_PROMPT, buildUserPrompt(this.window, input.hints), CANDIDATES_SCHEMA, 1024))
       const candidates = mapCandidates(jsonOf(response), this.id, input.segmentId)
-      for (const c of candidates) {
-        const i = this.known.indexOf(c.label)
-        if (i >= 0) this.known.splice(i, 1)
-        this.known.push(c.label)
-      }
-      while (this.known.length > KNOWN_LABELS) this.known.shift()
       return { candidates, costUsd: costOf(this.model, response.usage), latencyMs: Math.round(performance.now() - started) }
     } catch (e) {
       // one failed call must not end a sounding — but a refused key is said once, since no call after it will work either

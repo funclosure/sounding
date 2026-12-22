@@ -43,9 +43,9 @@ describe('hintBlock', () => {
 })
 
 describe('claude buildUserPrompt with hints', () => {
-  it('is unchanged when hints are absent', () => {
+  it('is the talk, and that there are no marks yet, when hints are absent', () => {
     const p = buildUserPrompt(['old', 'new'])
-    expect(p).toBe('Recent talk (oldest first):\nold\n\nNewest segment (interpret it in the context of the above):\nnew')
+    expect(p).toBe('Recent talk (oldest first):\nold\n\nNewest segment (interpret it in the context of the above):\nnew\n\nNo marks have been made yet: set "mark" to "" for every candidate.')
     expect(p).toBe(buildUserPrompt(['old', 'new'], undefined))
   })
 

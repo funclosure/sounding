@@ -152,7 +152,7 @@ describe('SoundingSession — corrections', () => {
     expect(types(s)).toEqual(['mark.followed', 'mark.dismissed', 'mark.followed'])
     expect(s.log.all().at(-1)).toEqual({ type: 'mark.followed', t: 2000, conceptId: null, label: null })
     await s.feedCommitted(3000, seg('b', 3000))
-    expect(interp.seen[1].hints).toEqual({ dismissed: ['sorting board'] })
+    expect(interp.seen[1].hints).toEqual({ dismissed: ['sorting board'], marks: ['sister'] })
     const last = [...s.log.all()].reverse().find((e) => e.type === 'reading.changed')
     expect(last?.type === 'reading.changed' && last.reading.marks.map((m) => m.label)).toEqual(['sister'])
   })
@@ -168,7 +168,7 @@ describe('SoundingSession — corrections', () => {
     expect(await s.renameMark(2800, 'c1', 'sorting board')).toBeNull()
     expect(types(s)).toEqual(['mark.dismissed', 'mark.restored'])
     await s.feedCommitted(3000, seg('b', 3000))
-    expect(interp.seen[1].hints).toBeUndefined()
+    expect(interp.seen[1].hints).toEqual({ marks: ['sorting board'] })
   })
 
   it('logs a rename, hints the correction, and keeps following under the new label', async () => {
@@ -179,7 +179,7 @@ describe('SoundingSession — corrections', () => {
     expect(await s.renameMark(2000, 'c1', 'sounding board')).toEqual({ from: 'sorting board', to: 'sounding board', mergedInto: null })
     expect(s.log.all().find((e) => e.type === 'mark.renamed')).toEqual({ type: 'mark.renamed', t: 2000, conceptId: 'c1', from: 'sorting board', to: 'sounding board', mergedInto: null })
     await s.feedCommitted(3000, seg('b', 3000))
-    expect(interp.seen[1].hints).toEqual({ follow: 'sounding board', corrections: [{ from: 'sorting board', to: 'sounding board' }] })
+    expect(interp.seen[1].hints).toEqual({ follow: 'sounding board', corrections: [{ from: 'sorting board', to: 'sounding board' }], marks: ['sounding board'] })
   })
 
   it('round-trips the new events through the log', async () => {

@@ -1,7 +1,11 @@
 import type { Concept, ConceptCandidate, Ms, Reading, Transition } from '../core/types'
-import { normalizeLabel, type IdentityResolver } from './identity'
+import { normalizeLabel, sameLabel, type IdentityResolver } from './identity'
 import type { SalienceConfig } from './config'
 import { hasUnspaced, labelWords, tokenize, wordCounter, type Said } from '../core/text'
+
+/** The marks an interpreter was shown, and where the count of concepts stood then: any made since, it knows nothing of. */
+export interface Shown { marks: { id: string; label: string }[]; before: number }
+const SHOWN_MARKS = 30
 
 /**
  * The app. Owns promotion and demotion under contention: decay, fixed
@@ -31,13 +35,18 @@ export class ReadingDynamics {
    * Decides which concept each candidate belongs to, a new id where none does.
    * Changes nothing, so the session can log the decision before applying it,
    * and a matcher that fails halfway leaves the reading as it was.
+   *
+   * `shown` is what the interpreter was shown when it was asked. With it, the
+   * interpreter's own word on which mark a candidate is comes before the
+   * resolver, which only compares labels.
    */
-  async place(candidates: readonly ConceptCandidate[]): Promise<string[]> {
+  async place(candidates: readonly ConceptCandidate[], shown?: Shown): Promise<string[]> {
     const known = [...this.concepts.values()]
     let seq = this.nextConceptSeq
     const ids: string[] = []
     for (const cand of candidates) {
-      let id = await this.resolver.resolve(cand, known)
+      let id = (shown && this.asSaid(cand, known, shown)) ?? null
+      if (id === null) id = await this.resolver.resolve(cand, shown && cand.mark === '' ? this.unseen(shown) : known)
       if (id === null) {
         id = `c${seq++}`
         // later candidates of the same batch may belong with this one
@@ -46,6 +55,28 @@ export class ReadingDynamics {
       ids.push(id)
     }
     return ids
+  }
+
+  /** The marks to show an interpreter: the strongest first, on the board or not. */
+  shown(): Shown {
+    const marks = [...this.concepts.values()].filter((c) => !c.dismissed)
+      .sort((a, b) => (b.weight - a.weight) || (a.id < b.id ? -1 : 1)).slice(0, SHOWN_MARKS).map(({ id, label }) => ({ id, label }))
+    return { marks, before: this.nextConceptSeq }
+  }
+
+  /** The concept the interpreter says this is, or the one with the very same label. Null when neither settles it. */
+  private asSaid(cand: ConceptCandidate, known: readonly Concept[], shown: Shown): string | null {
+    if (cand.mark === undefined) return null
+    const same = known.find((c) => [c.label, ...(c.aliases ?? [])].some((l) => sameLabel(l, cand.label)))
+    if (same) return same.id
+    const said = shown.marks.find((m) => sameLabel(m.label, cand.mark!))
+    // merged into another since: gone from here, so left to the resolver, which knows the old label as an alias
+    return said && this.concepts.has(said.id) ? said.id : null
+  }
+
+  /** What an interpreter calling something new could not have known: concepts made since it was asked, and dismissed ones, which it is not shown. */
+  private unseen(shown: Shown): Concept[] {
+    return [...this.concepts.values()].filter((c) => c.dismissed || Number(c.id.slice(1)) >= shown.before)
   }
 
   /** Applies candidates to the concepts `place` chose for them. */
