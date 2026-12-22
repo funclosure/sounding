@@ -10,7 +10,7 @@ import { isEarlierName } from './earlier-core'
 import { isLang } from './langs'
 import { isScript, type ChineseScript } from './script-pref'
 import type { Setup } from './setup'
-import { spokenLanguage, validWrapPrompt, wrapMaterial, WRAP_PROMPT_MAX_CHARS, type WrapMaterial, type WrapWriter } from './wrap-core'
+import { DEFAULT_WRAP_PROMPT, spokenLanguage, validWrapPrompt, wrapMaterial, WRAP_PROMPT_MAX_CHARS, type WrapMaterial, type WrapWriter } from './wrap-core'
 
 type Awaitable<T> = T | Promise<T>
 
@@ -62,7 +62,7 @@ export interface LiveHost {
 }
 
 export interface LiveConnection {
-  /** A text frame from the page. */
+  /** A text frame from the page. Never rejects: what goes wrong is told to the page. */
   text(data: string): Promise<void>
   /** A binary frame: 16 kHz mono PCM from the microphone. */
   audio(pcm: Int16Array): void
@@ -136,9 +136,10 @@ export function liveConnection(send: (m: LiveMessage) => void, host: LiveHost): 
     })()
     try { await stopping } finally { stopping = null }
   }
-  const text = async (data: string) => {
+  const handle = async (data: string) => {
     let msg: { type?: string; name?: unknown; interpreter?: string; transcriber?: unknown; label?: unknown; context?: unknown; text?: unknown; conceptId?: unknown; lang?: unknown; script?: unknown }
     try { msg = JSON.parse(data) } catch { return }
+    if (typeof msg !== 'object' || msg === null) return
     if (msg.type === 'start' && !live && !starting) {
       let context: string | undefined
       if (msg.context !== undefined) {
@@ -166,7 +167,12 @@ export function liveConnection(send: (m: LiveMessage) => void, host: LiveHost): 
       // The speaker's own instructions for the wrap ('' goes back to the default), then the sounding that just ended is wrapped again with them.
       const prompt = validWrapPrompt(msg.text)
       if (prompt === null) { send({ type: 'live.status', state: 'warning', message: `wrap instructions must be text of at most ${WRAP_PROMPT_MAX_CHARS} characters, ignoring` }); return }
-      await host.saveWrapPrompt(prompt)
+      try { await host.saveWrapPrompt(prompt) } catch (err) {
+        // the page is already waiting for the new wrap: tell it none is coming, and give back what was typed
+        host.error?.(`[wrap] ${errMsg(err)}`)
+        send({ type: 'live.wrap', state: 'failed', message: errMsg(err), prompt: prompt || DEFAULT_WRAP_PROMPT, isDefaultPrompt: prompt === '' })
+        return
+      }
       await writeWrap()
     } else if (msg.type === 'rewrap') {
       // With `text`: the same sounding read with other instructions, this once. Nothing is saved.
@@ -248,6 +254,14 @@ export function liveConnection(send: (m: LiveMessage) => void, host: LiveHost): 
         const done = msg.type === 'dismiss' ? await live.dismiss(msg.conceptId) : await live.restore(msg.conceptId)
         if (done === null) send({ type: 'live.status', state: 'warning', message: `nothing to ${msg.type}` })
       }
+    }
+  }
+  // Nobody waits for a message to be dealt with, so a failure that got out of here would take the whole server
+  // down, and everyone's sounding with it. A warning, not an error: an error status ends the page's sounding.
+  const text = async (data: string) => {
+    try { await handle(data) } catch (e) {
+      host.error?.(`[live] ${errMsg(e)}`)
+      send({ type: 'live.status', state: 'warning', message: errMsg(e) })
     }
   }
   return { text, audio: (pcm) => live?.pushAudio(pcm), closed: () => void stop() }
