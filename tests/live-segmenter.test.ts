@@ -60,3 +60,37 @@ describe('Segmenter', () => {
     expect(b.endT).toBeLessThanOrEqual(c.startT)
   })
 })
+
+describe('Segmenter, in Chinese', () => {
+  it('cuts talk without spaces or pauses on the clock too', () => {
+    const s = new Segmenter()
+    expect(s.onInterim(7000, '我們明天去看展覽').commit).toBeNull()
+    expect(s.onInterim(8100, '我們明天去看展覽然後騎車').commit).toMatchObject({ transcript: '我們明天去看展覽然後騎車', startT: 0, endT: 8100 })
+  })
+  it('does not cut for a word or two', () => {
+    const s = new Segmenter()
+    expect(s.onInterim(9000, '工作，展覽。').commit).toBeNull()
+  })
+  it('after a cut, sends only the rest: nothing lost, nothing twice', () => {
+    const s = new Segmenter()
+    s.onInterim(8100, '我們明天去看展覽')
+    expect(s.onFinal(9500, '我們明天去看展覽，然後騎車。').commit).toMatchObject({ transcript: '然後騎車。', startT: 8100 })
+  })
+  it('finds the rest when the part already sent was heard differently, longer or shorter', () => {
+    for (const final of ['我們後天去看展覽然後騎車', '我們明天去看看展覽 然後騎車', '明天去看展覽然後騎車']) {
+      const s = new Segmenter()
+      s.onInterim(8100, '我們明天去看展覽')
+      expect(s.onFinal(9500, final).commit?.transcript, final).toBe('然後騎車')
+    }
+  })
+  it('sends nothing more when nothing more was said', () => {
+    const s = new Segmenter()
+    s.onInterim(8100, '我們明天去看展覽')
+    expect(s.onFinal(9500, '我們明天，去看展覽。').commit).toBeNull()
+  })
+  it('counts an English name inside Chinese as one word', () => {
+    const s = new Segmenter()
+    s.onInterim(8100, '它叫做sounding board有點像')
+    expect(s.onFinal(9500, '它叫做Sounding Board 有點像回音').commit?.transcript).toBe('回音')
+  })
+})

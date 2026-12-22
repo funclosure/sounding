@@ -56,6 +56,44 @@ function unspacedWords(run: string): string[] {
   return byDictionary ? [...byDictionary.segment(run)].map((s) => s.segment) : [run]
 }
 
+/** How many words there are, short and common ones too. Chinese and Japanese are counted by the dictionary, everything else by spaces. */
+export function countWords(text: string): number {
+  let n = 0
+  for (const chunk of text.split(/\s+/)) {
+    if (!hasUnspaced(chunk)) { if (chunk) n++; continue }
+    chunk.split(UNSPACED_RUNS).forEach((part, i) => { n += i % 2 ? unspacedWords(part).length : /[\p{L}\p{N}]/u.test(part) ? 1 : 0 })
+  }
+  return n
+}
+
+const UNSPACED_CHAR = UNSPACED.source.replace(/\+$/, '')
+const PIECES = new RegExp(`${UNSPACED_CHAR}|(?:(?!${UNSPACED_CHAR})\\S)+`, 'gu')
+
+/** The text's smallest pieces, with where each starts: one Chinese or Japanese character, or one word of anything else. Punctuation alone is none. */
+function pieces(text: string): { key: string; at: number }[] {
+  return [...text.matchAll(PIECES)].map((m) => ({ key: normalizeToken(m[0]).replace(/台/g, '臺'), at: m.index })).filter((p) => p.key)
+}
+
+/**
+ * What `text` says after `said`, for text without spaces to count by. `text` is a later hearing of the same speech, so
+ * its beginning may have been revised, even in length: it is divided where its beginning is most like `said`.
+ */
+export function textAfter(said: string, text: string): string {
+  const a = pieces(said), b = pieces(text)
+  // edit distance from all of `said` to each beginning of `text`
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1].key === b[j - 1].key ? 0 : 1))
+    row = next
+  }
+  let end = 0
+  for (let j = 1; j <= b.length; j++) {
+    if (row[j] < row[end] || (row[j] === row[end] && Math.abs(j - a.length) < Math.abs(end - a.length))) end = j
+  }
+  return end < b.length ? text.slice(b[end].at).trim() : ''
+}
+
 /** The words that carry meaning, each as it was written (`raw`) and as it is compared (`norm`). */
 export function contentWords(text: string): { raw: string; norm: string }[] {
   const out: { raw: string; norm: string }[] = []
