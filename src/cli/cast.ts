@@ -19,6 +19,7 @@ import { summarizeCounters } from '../replay/counters'
 import type { FixtureScript } from '../replay/fixture'
 import type { Interpreter } from '../interpret/port'
 import type { SoundingEvent } from '../core/events'
+import { encodeLog } from '../core/saved-log'
 
 const INTERPRETERS = ['recurrence', 'claude', 'claude-sub', 'gemini'] as const
 type InterpreterName = (typeof INTERPRETERS)[number]
@@ -111,7 +112,7 @@ async function main() {
 
   mkdirSync('soundings', { recursive: true })
   const outPath = join('soundings', `${base}.${opts.interpreter}.jsonl`)
-  writeFileSync(outPath, session.log.toJsonl())
+  writeFileSync(outPath, encodeLog(config, session.log.all()))
 
   const c = summarizeCounters(session.log.all())
   console.log(`\nfinal reading:\n${formatFinalReading(session.log.all())}`)

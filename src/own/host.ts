@@ -16,7 +16,7 @@ import { browserElevenSocket } from './eleven-socket'
 import { relayClaude, relayElevenFile, relayToken } from './invite'
 import { keyHint, type Prefs } from './prefs'
 import { effectiveScript, isChineseText, type ChineseScript } from '../live/script-pref'
-import type { SoundingStore } from './store'
+import { storeKeeper, type SoundingStore } from './store'
 
 export interface OwnDeps {
   prefs: Prefs
@@ -101,7 +101,7 @@ export function ownHost(deps: OwnDeps): LiveHost {
       const soundingId = `live-${stampName((deps.now ?? (() => new Date()))()).slice(4)}.claude`
       const sounding = new SoundingEngine({
         interpreter, identity: new TokenIdentityResolver(), transcriber, clock: new Clock(), send, soundingId, context: req.context,
-        persist: async (id, jsonl) => { const name = `${id}.jsonl`; await store.put(name, jsonl); return name },
+        keeper: storeKeeper(store, soundingId),
       })
       return { sounding, writer: ownWrap(create) }
     },

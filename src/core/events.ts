@@ -2,11 +2,14 @@ import type { ConceptCandidate, Ms, Reading, Transition } from './types'
 
 export type SoundingEvent =
   | { type: 'sounding.dropped'; t: Ms; soundingId: string }
-  | { type: 'segment.pending'; t: Ms; text: string }
+  // `nudged`: the marks its words nudged, when there were any
+  | { type: 'segment.pending'; t: Ms; text: string; nudged?: string[] }
   | { type: 'segment.committed'; t: Ms; segmentId: string; transcript: string; startT: Ms; endT: Ms }
   // `t` is when the candidates were applied — the segment time in replay,
   // the arrival time live; `latencyMs` measures the interpreter call itself.
-  | { type: 'candidates.emitted'; t: Ms; segmentId: string; source: string; candidates: ConceptCandidate[]; costUsd: number; latencyMs: number }
+  // `conceptIds`: the concept each candidate was placed with, in the same
+  // order; absent when they could not be placed (and so were not applied).
+  | { type: 'candidates.emitted'; t: Ms; segmentId: string; source: string; candidates: ConceptCandidate[]; conceptIds?: string[]; costUsd: number; latencyMs: number }
   | { type: 'reading.changed'; t: Ms; transitions: Transition[]; reading: Reading }
   | { type: 'sounding.surfaced'; t: Ms }
   | { type: 'context.brought'; t: Ms; text: string }

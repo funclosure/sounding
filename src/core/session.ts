@@ -63,8 +63,9 @@ export class SoundingSession {
     this.touch(t)
     return this.enqueue(() => {
       this.advanceNow(t)
-      this.log.append({ type: 'segment.pending', t, text })
-      this.dynamics.nudge(t, text)
+      const nudged = this.dynamics.matching(text)
+      this.log.append(nudged.length ? { type: 'segment.pending', t, text, nudged } : { type: 'segment.pending', t, text })
+      this.dynamics.nudgeMarks(t, nudged)
     })
   }
 
@@ -175,11 +176,17 @@ export class SoundingSession {
       const tA = Math.max(t, this.latestT)
       await this.enqueue(async () => {
         this.advanceNow(tA)
+        // Placed before it is logged, so the log says which concept each one went to. If placing fails, what the
+        // model answered is still logged, without places, and nothing is applied.
+        let conceptIds: string[] | undefined
+        let failure: unknown
+        try { conceptIds = await this.dynamics.place(result.candidates) } catch (e) { failure = e ?? new Error('could not place the candidates') }
         this.log.append({
           type: 'candidates.emitted', t: tA, segmentId: seg.segmentId, source: this.interpreter.id,
-          candidates: result.candidates, costUsd: result.costUsd, latencyMs: result.latencyMs,
+          candidates: result.candidates, ...(conceptIds ? { conceptIds } : {}), costUsd: result.costUsd, latencyMs: result.latencyMs,
         })
-        await this.dynamics.applyCandidates(tA, result.candidates)
+        if (!conceptIds) throw failure
+        this.dynamics.applyPlaced(tA, result.candidates, conceptIds)
       })
     })()
     const tracked = p.then(() => undefined, () => undefined)

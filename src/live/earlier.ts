@@ -3,7 +3,9 @@
 // them. Provider layer — disk allowed.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { EventLog, type SoundingEvent } from '../core/events'
+import type { SoundingEvent } from '../core/events'
+import { readLog } from '../core/saved-log'
+import { isBeingWritten } from './file-keeper'
 import { EARLIER_MAX, EARLIER_NAME_RE as NAME_RE, earlierItem, isEarlierName, type EarlierItem } from './earlier-core'
 
 export { EARLIER_MAX, isEarlierName, type EarlierItem }
@@ -11,13 +13,13 @@ export { EARLIER_MAX, isEarlierName, type EarlierItem }
 const wrapPathOf = (logPath: string) => logPath.replace(/\.jsonl$/, '') + '.wrap.md'
 
 function readEvents(path: string): SoundingEvent[] | null {
-  try { return [...EventLog.fromJsonl(readFileSync(path, 'utf8')).all()] } catch { return null }
+  try { return [...readLog(readFileSync(path, 'utf8'))] } catch { return null }
 }
 
 /** Newest first. A log that cannot be read is still listed (so it can be removed), as an empty one. */
 export function listEarlier(dir = 'soundings'): EarlierItem[] {
   if (!existsSync(dir)) return []
-  const names = readdirSync(dir).filter((n) => NAME_RE.test(n)).sort().reverse().slice(0, EARLIER_MAX)
+  const names = readdirSync(dir).filter((n) => NAME_RE.test(n) && !isBeingWritten(n)).sort().reverse().slice(0, EARLIER_MAX)
   return names.map((name) => earlierItem(name, readEvents(join(dir, name)) ?? []))
 }
 
@@ -47,7 +49,7 @@ function moveTo(from: string, trash: string, name: string): void {
 
 /** Moves the sounding's log and its wrap to the Trash. False if there is no such sounding. */
 export function removeEarlier(name: string, dir: string, trash: string): boolean {
-  if (!isEarlierName(name)) return false
+  if (!isEarlierName(name) || isBeingWritten(name)) return false
   const logPath = join(dir, name)
   if (!existsSync(logPath)) return false
   mkdirSync(trash, { recursive: true })

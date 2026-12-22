@@ -24,20 +24,46 @@ export class ReadingDynamics {
   ) {}
 
   async applyCandidates(t: Ms, candidates: ConceptCandidate[]): Promise<void> {
+    this.applyPlaced(t, candidates, await this.place(candidates))
+  }
+
+  /**
+   * Decides which concept each candidate belongs to, a new id where none does.
+   * Changes nothing, so the session can log the decision before applying it,
+   * and a matcher that fails halfway leaves the reading as it was.
+   */
+  async place(candidates: readonly ConceptCandidate[]): Promise<string[]> {
+    const known = [...this.concepts.values()]
+    let seq = this.nextConceptSeq
+    const ids: string[] = []
+    for (const cand of candidates) {
+      let id = await this.resolver.resolve(cand, known)
+      if (id === null) {
+        id = `c${seq++}`
+        // later candidates of the same batch may belong with this one
+        known.push({ id, label: cand.label, weight: 0, confidence: cand.confidence, firstSeenT: 0, lastSupportT: 0 })
+      }
+      ids.push(id)
+    }
+    return ids
+  }
+
+  /** Applies candidates to the concepts `place` chose for them. */
+  applyPlaced(t: Ms, candidates: readonly ConceptCandidate[], ids: readonly string[]): void {
     this.decayTo(t)
     this.lastSpeechT = t
-    for (const cand of candidates) {
+    for (const [i, cand] of candidates.entries()) {
       const support = cand.strength * cand.confidence
-      const existingId = await this.resolver.resolve(cand, [...this.concepts.values()])
-      if (existingId !== null) {
-        const c = this.concepts.get(existingId)!
+      const id = ids[i]
+      const c = this.concepts.get(id)
+      if (c) {
         // A dismissed concept stays tracked exactly so that its look-alikes resolve here and go nowhere.
         if (c.dismissed) continue
         c.weight += support
         c.confidence = Math.max(c.confidence, cand.confidence)
         c.lastSupportT = t
       } else {
-        const id = `c${this.nextConceptSeq++}`
+        this.nextConceptSeq++
         this.concepts.set(id, {
           id, label: cand.label, weight: support,
           confidence: cand.confidence, firstSeenT: t, lastSupportT: t,
@@ -47,19 +73,29 @@ export class ReadingDynamics {
   }
 
   nudge(t: Ms, pendingText: string): void {
-    this.decayTo(t)
-    this.lastSpeechT = t
+    this.nudgeMarks(t, this.matching(pendingText))
+  }
+
+  /** The marks on the chart that these words touch. Changes nothing. */
+  matching(pendingText: string): string[] {
     const pendingTokens = new Set(tokenize(pendingText))
-    for (const id of this.surfaced) {
-      const c = this.concepts.get(id)!
+    return this.surfaced.filter((id) => {
       // Fast-loop identity shares the slow loop's normalization: tokenize the
       // label (normalization + stopword removal) and fire on ANY overlap, so
       // natural-language labels from model interpreters keep the fast loop alive.
-      const labelTokens = tokenize(c.label)
-      if (labelTokens.length > 0 && labelTokens.some((tok) => pendingTokens.has(tok))) {
-        c.weight += this.config.nudgeFactor
-        this.pendingTransitions.push({ kind: 'nudged', conceptId: id, delta: this.config.nudgeFactor })
-      }
+      return tokenize(this.concepts.get(id)!.label).some((tok) => pendingTokens.has(tok))
+    })
+  }
+
+  /** Something was said, and it touched these marks (or none). */
+  nudgeMarks(t: Ms, ids: readonly string[]): void {
+    this.decayTo(t)
+    this.lastSpeechT = t
+    for (const id of ids) {
+      const c = this.concepts.get(id)
+      if (!c) continue
+      c.weight += this.config.nudgeFactor
+      this.pendingTransitions.push({ kind: 'nudged', conceptId: id, delta: this.config.nudgeFactor })
     }
   }
 
@@ -122,16 +158,20 @@ export class ReadingDynamics {
   /**
    * The speaker corrects a label. The old one is kept as an alias so identity
    * still catches it. If the new label already belongs to another live
-   * concept, the two are one: this concept is absorbed into that one.
+   * concept, the two are one: this concept is absorbed into that one. `known`
+   * says which one that was (or null for none) when a saved sounding is read
+   * back; left out, it is looked up by label.
    */
-  rename(t: Ms, conceptId: string, label: string): { from: string; to: string; mergedInto: string | null } | null {
+  rename(t: Ms, conceptId: string, label: string, known?: string | null): { from: string; to: string; mergedInto: string | null } | null {
     const c = this.concepts.get(conceptId)
     const to = label.trim()
-    if (!c || c.dismissed || to.length === 0 || to === c.label) return null
+    if (!c || c.dismissed || to.length === 0 || (to === c.label && !known)) return null
     this.decayTo(t)
     const from = c.label
     const key = normalizeLabel(to)
-    const into = [...this.concepts.values()].find((o) => o.id !== c.id && !o.dismissed && normalizeLabel(o.label) === key)
+    const into = known === undefined
+      ? [...this.concepts.values()].find((o) => o.id !== c.id && !o.dismissed && normalizeLabel(o.label) === key)
+      : known === null ? undefined : this.concepts.get(known)
     if (into) {
       into.weight += c.weight
       into.confidence = Math.max(into.confidence, c.confidence)

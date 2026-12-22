@@ -39,10 +39,10 @@ class FirstCallGatedInterpreter implements Interpreter {
 class FirstApplyGatedDynamics extends ReadingDynamics {
   release: (() => void) | null = null
   private calls = 0
-  async applyCandidates(t: Ms, candidates: ConceptCandidate[]): Promise<void> {
+  async place(candidates: readonly ConceptCandidate[]): Promise<string[]> {
     this.calls += 1
     if (this.calls === 1) await new Promise<void>((r) => { this.release = r })
-    return super.applyCandidates(t, candidates)
+    return super.place(candidates)
   }
 }
 
@@ -123,7 +123,7 @@ describe('interpretation does not block the clock', () => {
     const adv = track(s.advanceTo(1300))
 
     // let op B(a) actually run (and, on the old code, recompute tA against
-    // the now-inflated latestT) up to where it gates in applyCandidates
+    // the now-inflated latestT) up to where it gates in place()
     await flush()
     expect(dynamics.release).not.toBeNull()
     dynamics.release!()

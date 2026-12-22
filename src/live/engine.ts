@@ -1,13 +1,14 @@
 // One live sounding. Owns the session, the transcriber, the ring buffer and
-// the segmenter; forwards every log event to `send`; hands the log to `persist`
-// on stop. No disk and no provider here: the server (live-sounding.ts) and the
+// the segmenter; forwards every log event to `send`; hands the log to its
+// `keeper` as it grows. No disk and no provider here: the server (live-sounding.ts) and the
 // page (src/own) each bring their interpreter, their identity resolver and
 // their way of keeping the log.
 import { SoundingSession } from '../core/session'
 import type { SoundingEvent } from '../core/events'
+import { encodeLog } from '../core/saved-log'
 import type { Ms } from '../core/types'
 import { ReadingDynamics } from '../salience/dynamics'
-import { DEFAULT_SALIENCE_CONFIG } from '../salience/config'
+import { DEFAULT_SALIENCE_CONFIG, type SalienceConfig } from '../salience/config'
 import { summarizeCounters } from '../replay/counters'
 import type { Interpreter } from '../interpret/port'
 import { Segmenter } from './segmenter'
@@ -35,12 +36,24 @@ export type LiveMessage =
   // What the server is set up with, when the page asks.
   | { type: 'live.setup'; setup: Setup }
 
+/** Keeps one sounding's log, as it grows and when it ends. */
+export interface LogKeeper {
+  /**
+   * What was just added, from the first thing said onwards (a sounding where
+   * nothing was said is only kept if it is ended properly). `soFar` is the
+   * whole log up to here, as saved text. A failure loses nothing yet: `finish`
+   * still gets everything.
+   */
+  append(added: readonly SoundingEvent[], soFar: () => string): void | Promise<void>
+  /** The whole log, ended. Resolves to where it was kept (a path, or its name). */
+  finish(all: string): string | Promise<string>
+}
+
 export interface EngineOptions {
   interpreter: Interpreter
   /** Decides whether a candidate is a concept already on the board. */
   identity: IdentityResolver
-  /** Keeps the finished log; resolves to where it was kept (a path, or its name). */
-  persist: (soundingId: string, jsonl: string) => string | Promise<string>
+  keeper: LogKeeper
   transcriber: Transcriber
   clock: Clock
   send: (m: LiveMessage) => void
@@ -53,7 +66,11 @@ export class SoundingEngine {
   private readonly session: SoundingSession
   private readonly ring = new PcmRing()
   private readonly segmenter: Segmenter
+  private readonly config: SalienceConfig = { ...DEFAULT_SALIENCE_CONFIG }
   private sent = 0
+  /** Something was said, so the log is worth keeping from here on even if the sounding never ends properly. */
+  private heard = false
+  private keepFailed = false
   private stopClock: (() => void) | null = null
   private stopIdle: (() => void) | null = null
   /** The utterance being heard, counted from 0; a final closes it. */
@@ -74,7 +91,7 @@ export class SoundingEngine {
     // Rough interim text is only for show: the clock never cuts a segment out of it, and the transcriber's own finals do all the cutting.
     this.segmenter = new Segmenter(opts.transcriber.roughInterims ? { maxSegmentMs: Infinity } : {})
     const interpreter = opts.interpreter
-    const config = { ...DEFAULT_SALIENCE_CONFIG }
+    const config = this.config
     const dynamics = new ReadingDynamics(opts.identity, config)
     // This slice runs behind the session's op queue, not at commit time: op A
     // is no longer stuck behind a prior interpreter call, but it can still
@@ -206,7 +223,7 @@ export class SoundingEngine {
     // final produced, in order, before we read the log to write it.
     this.callbacksClosed = true
     await this.run(() => this.session.surface(this.opts.clock.now()))
-    const logPath = await this.opts.persist(this.opts.soundingId, this.session.log.toJsonl())
+    const logPath = await this.opts.keeper.finish(encodeLog(this.config, this.session.log.all()))
     const c = summarizeCounters(this.session.log.all())
     const summary = `${c.callCount} interpretation calls · $${c.totalCostUsd.toFixed(4)} · mean ${Math.round(c.meanLatencyMs)}ms · max ${Math.round(c.maxLatencyMs)}ms`
     return { logPath, summary }
@@ -253,10 +270,22 @@ export class SoundingEngine {
 
   private flush(): void {
     const all = this.session.log.all()
+    const added = all.slice(this.sent).filter((e) => e.type !== 'reading.changed')
     while (this.sent < all.length) {
       const e = all[this.sent++]
       if (e.type === 'reading.changed') for (const mark of e.reading.marks) this.labels.set(mark.conceptId, mark.label)
       this.opts.send(e)
+    }
+    this.heard ||= added.some((e) => e.type === 'segment.pending' || e.type === 'segment.committed')
+    if (this.heard && added.length) void this.keep(added)
+  }
+
+  /** Keeping as it goes must never end a sounding: a failure is said once, and the whole log is still kept at the end. */
+  private async keep(added: readonly SoundingEvent[]): Promise<void> {
+    try { await this.opts.keeper.append(added, () => encodeLog(this.config, this.session.log.all())) } catch (e) {
+      if (this.keepFailed) return
+      this.keepFailed = true
+      this.opts.send({ type: 'live.status', state: 'warning', message: `not saved while it runs, only when it ends: ${e instanceof Error ? e.message : String(e)}` })
     }
   }
 }
