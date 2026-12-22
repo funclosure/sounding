@@ -1,4 +1,5 @@
 import { EventLog } from './events'
+import type { Said } from './text'
 import type { Ms } from './types'
 import type { AudioSegment, Interpreter, InterpreterInput, InterpretationHints } from '../interpret/port'
 import type { ReadingDynamics } from '../salience/dynamics'
@@ -59,11 +60,12 @@ export class SoundingSession {
     return this.enqueue(() => this.advanceNow(t))
   }
 
-  feedPending(t: Ms, text: string): Promise<void> {
+  /** Words not committed yet. `said`: the utterance they are part of, before and after them. */
+  feedPending(t: Ms, text: string, said?: Said): Promise<void> {
     this.touch(t)
     return this.enqueue(() => {
       this.advanceNow(t)
-      const nudged = this.dynamics.matching(text)
+      const nudged = this.dynamics.matching(text, said)
       this.log.append(nudged.length ? { type: 'segment.pending', t, text, nudged } : { type: 'segment.pending', t, text })
       this.dynamics.nudgeMarks(t, nudged)
     })

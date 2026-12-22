@@ -1,4 +1,4 @@
-import { tokenize } from '../core/text'
+import { hasUnspaced, tokenize } from '../core/text'
 import type { Interpreter, InterpreterInput, InterpretationResult } from './port'
 
 export interface RecurrenceOptions {
@@ -35,7 +35,8 @@ export class RecurrenceInterpreter implements Interpreter {
     for (const tokens of this.window) {
       for (const tok of tokens) counts.set(tok, (counts.get(tok) ?? 0) + 1)
       for (let i = 0; i < tokens.length - 1; i++) {
-        const bigram = `${tokens[i]} ${tokens[i + 1]}`
+        const [a, b] = [tokens[i], tokens[i + 1]]
+        const bigram = hasUnspaced(a) && hasUnspaced(b) ? a + b : `${a} ${b}`
         counts.set(bigram, (counts.get(bigram) ?? 0) + 1)
       }
     }
