@@ -232,7 +232,7 @@ export class SoundingEngine {
   private async onInterim(text: string): Promise<void> {
     if (this.callbacksClosed) return
     const t = this.opts.clock.now()
-    const { pendingDelta, commit } = this.segmenter.onInterim(t, text)
+    const { pendingDelta, said, commit } = this.segmenter.onInterim(t, text)
     // Enqueue every op this callback produces in the same synchronous turn,
     // before awaiting anything: the session queue orders by enqueue time and
     // the log requires monotonic timestamps, so awaiting feedPending before
@@ -242,8 +242,8 @@ export class SoundingEngine {
     // the log already has.
     const ops: Promise<void>[] = []
     if (pendingDelta) {
-      this.opts.send({ type: 'live.heard', t, words: heardWords(pendingDelta), text: text.trim(), line: this.line })
-      ops.push(this.run(() => this.session.feedPending(t, pendingDelta)))
+      this.opts.send({ type: 'live.heard', t, words: heardWords(pendingDelta, said), text: text.trim(), line: this.line })
+      ops.push(this.run(() => this.session.feedPending(t, pendingDelta, said)))
     }
     if (commit) ops.push(this.run(() => this.session.feedCommitted(commit.endT, commit)))
     await Promise.all(ops)

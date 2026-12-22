@@ -1,6 +1,7 @@
 // Turns Transcribe Live's interim/final stream into the engine's two loops.
 // Interims are cumulative per utterance and revise earlier words; finals only
 // arrive on pauses, so continuous talk is cut on a clock as well.
+import type { Said } from '../core/text'
 import type { Ms } from '../core/types'
 
 export interface LiveSegment { segmentId: string; transcript: string; startT: Ms; endT: Ms }
@@ -21,14 +22,16 @@ export class Segmenter {
     this.minSegmentWords = opts.minSegmentWords ?? 4
   }
 
-  onInterim(t: Ms, text: string): { pendingDelta: string; commit: LiveSegment | null } {
+  /** `pendingDelta` goes by spaces, so an unspaced phrase (Chinese, Japanese) is all in it whenever it grows; `said` tells what is new. */
+  onInterim(t: Ms, text: string): { pendingDelta: string; said: Said; commit: LiveSegment | null } {
+    const said = { before: this.lastInterim, now: text }
     const prev = words(this.lastInterim)
     const next = words(text)
     let i = 0
     while (i < prev.length && i < next.length && prev[i] === next[i]) i++
     const pendingDelta = next.slice(i).join(' ')
     this.lastInterim = text
-    return { pendingDelta, commit: this.maybeCut(t) }
+    return { pendingDelta, said, commit: this.maybeCut(t) }
   }
 
   onIdle(t: Ms): { commit: LiveSegment | null } {

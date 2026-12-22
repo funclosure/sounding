@@ -305,4 +305,32 @@ describe('LiveSounding — the heard line', () => {
       if (existsSync(logPath)) unlinkSync(logPath)
     }
   })
+
+  it('in Chinese, sends only the words that are new, and nudges a mark once each time it is said', async () => {
+    const clock = new Clock(10)
+    const transcriber = new StubTranscriber()
+    const messages: LiveMessage[] = []
+    const soundingId = 'live-test-heard-chinese.recurrence'
+    const spy = vi.spyOn(RecurrenceInterpreter.prototype, 'interpret').mockImplementation(async (input) => ({
+      candidates: [{ label: '看展覽', strength: 1, confidence: 1, source: 'test', segmentId: input.segmentId }], costUsd: 0, latencyMs: 0,
+    }))
+    const live = new LiveSounding({ interpreterName: 'recurrence', transcriber, clock, send: (m) => messages.push(m), soundingId })
+    try {
+      await live.start()
+      const cbs = transcriber.cbs!
+      cbs.onFinal('我們去看展覽')
+      await vi.waitFor(() => expect(messages.some((m) => m.type === 'reading.changed' && m.reading.marks.length > 0)).toBe(true))
+      cbs.onInterim('明天看展覽')
+      cbs.onInterim('明天看展覽騎車')
+      cbs.onInterim('明天看展覽騎車再看展覽')
+      await clock.sleep(300)
+      expect(messages.flatMap((m) => (m.type === 'live.heard' ? [m.words] : []))).toEqual([['明天', '展覽'], ['騎車'], ['再看', '展覽']])
+      expect(messages.flatMap((m) => (m.type === 'segment.pending' ? [m.nudged?.length ?? 0] : []))).toEqual([1, 0, 1])
+      await live.stop()
+    } finally {
+      spy.mockRestore()
+      const logPath = `soundings/${soundingId}.jsonl`
+      if (existsSync(logPath)) unlinkSync(logPath)
+    }
+  })
 })

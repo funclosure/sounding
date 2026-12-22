@@ -1,7 +1,7 @@
 import type { Concept, ConceptCandidate, Ms, Reading, Transition } from '../core/types'
 import { normalizeLabel, type IdentityResolver } from './identity'
 import type { SalienceConfig } from './config'
-import { tokenize } from '../core/text'
+import { hasUnspaced, labelWords, tokenize, wordCounter, type Said } from '../core/text'
 
 /**
  * The app. Owns promotion and demotion under contention: decay, fixed
@@ -76,14 +76,26 @@ export class ReadingDynamics {
     this.nudgeMarks(t, this.matching(pendingText))
   }
 
-  /** The marks on the chart that these words touch. Changes nothing. */
-  matching(pendingText: string): string[] {
-    const pendingTokens = new Set(tokenize(pendingText))
+  /**
+   * The marks on the chart that these words touch. Changes nothing. Chinese
+   * and Japanese have no spaces, so there `pendingText` is the whole phrase
+   * again each time it grows: a word counts only when `said` has more of it
+   * than before, or one word would nudge for as long as the phrase goes on.
+   */
+  matching(pendingText: string, said: Said = { before: '', now: pendingText }): string[] {
+    let isNew: (word: string) => boolean
+    if (hasUnspaced(pendingText)) {
+      const before = wordCounter(said.before), now = wordCounter(said.now)
+      isNew = (word) => now(word) > before(word)
+    } else {
+      const pendingTokens = new Set(tokenize(pendingText))
+      isNew = (word) => pendingTokens.has(word)
+    }
     return this.surfaced.filter((id) => {
       // Fast-loop identity shares the slow loop's normalization: tokenize the
       // label (normalization + stopword removal) and fire on ANY overlap, so
       // natural-language labels from model interpreters keep the fast loop alive.
-      return tokenize(this.concepts.get(id)!.label).some((tok) => pendingTokens.has(tok))
+      return labelWords(this.concepts.get(id)!.label).some(isNew)
     })
   }
 
