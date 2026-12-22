@@ -2,7 +2,7 @@ import { EventLog } from './events'
 import type { Said } from './text'
 import type { Ms } from './types'
 import type { AudioSegment, Interpreter, InterpreterInput, InterpretationHints } from '../interpret/port'
-import type { ReadingDynamics } from '../salience/dynamics'
+import type { ReadingDynamics, Shown } from '../salience/dynamics'
 import type { SalienceConfig } from '../salience/config'
 
 export type AudioSource = (seg: { segmentId: string; startT: Ms; endT: Ms }) => Promise<AudioSegment>
@@ -27,6 +27,8 @@ export class SoundingSession {
   private readonly inFlight = new Set<Promise<void>>()
   private hints: InterpretationHints = {}
   private followId: string | null = null
+  /** When candidates were last applied: the board needs a moment after it to take them in. */
+  private lastAppliedT: Ms | null = null
 
   constructor(
     private readonly interpreter: Interpreter,
@@ -166,10 +168,11 @@ export class SoundingSession {
   feedCommitted(t: Ms, seg: { segmentId: string; transcript: string; startT: Ms; endT: Ms }): Promise<void> {
     this.touch(t)
     const p = (async () => {
-      const input = await this.enqueue(async () => {
+      const { input, shown } = await this.enqueue(async () => {
         this.advanceNow(t)
         this.log.append({ type: 'segment.committed', t, ...seg })
-        return this.buildInput(seg)
+        const shown = this.dynamics.shown()
+        return { shown, input: await this.buildInput(seg, shown) }
       })
       const result = await this.interpreter.interpret(input)
       // Stamp op B's timestamp now, at arrival, not when it is later dequeued:
@@ -182,13 +185,14 @@ export class SoundingSession {
         // model answered is still logged, without places, and nothing is applied.
         let conceptIds: string[] | undefined
         let failure: unknown
-        try { conceptIds = await this.dynamics.place(result.candidates) } catch (e) { failure = e ?? new Error('could not place the candidates') }
+        try { conceptIds = await this.dynamics.place(result.candidates, shown) } catch (e) { failure = e ?? new Error('could not place the candidates') }
         this.log.append({
           type: 'candidates.emitted', t: tA, segmentId: seg.segmentId, source: this.interpreter.id,
           candidates: result.candidates, ...(conceptIds ? { conceptIds } : {}), costUsd: result.costUsd, latencyMs: result.latencyMs,
         })
         if (!conceptIds) throw failure
         this.dynamics.applyPlaced(tA, result.candidates, conceptIds)
+        if (conceptIds.length) this.lastAppliedT = tA
       })
     })()
     const tracked = p.then(() => undefined, () => undefined)
@@ -197,19 +201,26 @@ export class SoundingSession {
     return p
   }
 
-  /** Surfacing waits for every in-flight interpretation so nothing lands after the end. */
+  /**
+   * Surfacing waits for every in-flight interpretation so nothing lands after
+   * the end, and gives the last of them the ticks a challenger needs to take a
+   * place: what was said last gets the same chance as everything before it.
+   */
   async surface(t: Ms): Promise<void> {
     this.touch(t)
     while (this.inFlight.size) await Promise.all([...this.inFlight])
-    const tS = Math.max(t, this.latestT)
+    const settled = this.lastAppliedT === null ? 0 : this.lastAppliedT + this.config.hysteresisTicks * this.config.tickMs
+    const tS = Math.max(t, this.latestT, settled)
+    this.touch(tS)
     await this.enqueue(() => {
       this.advanceNow(tS)
       this.log.append({ type: 'sounding.surfaced', t: tS })
     })
   }
 
-  private async buildInput(seg: { segmentId: string; transcript: string; startT: Ms; endT: Ms }): Promise<InterpreterInput> {
-    const hints = Object.keys(this.hints).length ? { ...this.hints } : undefined
+  private async buildInput(seg: { segmentId: string; transcript: string; startT: Ms; endT: Ms }, shown: Shown): Promise<InterpreterInput> {
+    const all: InterpretationHints = shown.marks.length ? { ...this.hints, marks: shown.marks.map((m) => m.label) } : { ...this.hints }
+    const hints = Object.keys(all).length ? all : undefined
     if (this.interpreter.input === 'audio') {
       if (!this.audioSource) {
         throw new Error(`interpreter ${this.interpreter.id} needs audio input but the session has no audioSource`)

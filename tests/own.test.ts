@@ -145,14 +145,12 @@ describe('Claude on the listener\'s key', () => {
     expect(sonnet.costUsd).toBeCloseTo((1000 * 2 + 100 * 10) / 1e6, 10)
     expect(haiku.costUsd).toBeCloseTo((1000 * 0.1 + 100 * 0.5) / 1e6, 10)
   })
-  it('shows the model its own earlier labels, so a concept that returns keeps its name', async () => {
-    const prompts: string[] = []
-    const create: CreateMessage = async (b) => { prompts.push(String(b.messages[0].content)); return message({ candidates: [{ label: prompts.length === 1 ? 'harbor wall' : 'the tide', strength: 0.5, confidence: 0.5 }] }) }
-    const it2 = new OwnClaudeInterpreter(create, 'claude-sonnet-5-5')
-    await it2.interpret(input('a', 1)); await it2.interpret(input('b', 2)); await it2.interpret(input('c', 3))
-    expect(prompts[0]).not.toContain('already reported')
-    expect(prompts[1]).toContain('- "harbor wall"')
-    expect(prompts[2]).toMatch(/- "harbor wall"\n- "the tide"/)
+  it('shows the model the marks so far, and passes on which one it says each candidate is', async () => {
+    let prompt = ''
+    const create: CreateMessage = async (b) => { prompt = String(b.messages[0].content); return message({ candidates: [{ mark: 'harbor wall', label: 'the sea wall', strength: 0.5, confidence: 0.5 }] }) }
+    const r = await new OwnClaudeInterpreter(create, 'claude-sonnet-5-5').interpret({ ...input('a'), hints: { marks: ['harbor wall', 'the tide'] } })
+    expect(prompt).toContain('- harbor wall\n- the tide')
+    expect(r.candidates[0]).toMatchObject({ mark: 'harbor wall', label: 'the sea wall' })
   })
   it('a refused key is said once and the sounding goes on without marks', async () => {
     const refused = new Anthropic.AuthenticationError(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }, 'invalid x-api-key', new Headers())

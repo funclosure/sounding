@@ -14,12 +14,14 @@ export function mapCandidates(parsed: unknown, source: string, segmentId: string
     if (typeof item !== 'object' || item === null) continue
     const label = String((item as { label?: unknown }).label ?? '').trim()
     if (label.length === 0) continue
+    const mark = (item as { mark?: unknown }).mark
     out.push({
       label,
       strength: clamp01((item as { strength?: unknown }).strength),
       confidence: clamp01((item as { confidence?: unknown }).confidence),
       source,
       segmentId,
+      ...(typeof mark === 'string' ? { mark: mark.trim() } : {}),
     })
     if (out.length === MAX_CANDIDATES) break
   }

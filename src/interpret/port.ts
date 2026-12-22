@@ -12,6 +12,8 @@ export interface InterpretationHints {
   corrections?: Array<{ from: string; to: string }>
   /** Labels the speaker dismissed as wrong. */
   dismissed?: string[]
+  /** Labels of the marks tracked so far, strongest first, for the interpreter to say which one a candidate is. */
+  marks?: string[]
 }
 
 export interface Transcript {
